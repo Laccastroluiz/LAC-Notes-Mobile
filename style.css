@@ -3,3 +3,6 @@
 .note-check{margin:7px 0;align-items:flex-start;overflow-wrap:anywhere}.note-check span{min-width:0}.note-check input{flex:none}#settings-status{font-size:13px;color:var(--accent);overflow-wrap:anywhere}
 
 .header-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}.header-actions button[hidden]{display:none}.header-actions #install-mobile{font-size:12px;white-space:nowrap}@media(max-width:720px){.header-actions{flex-direction:column;align-items:flex-end;gap:6px}.header-actions #install-mobile{min-height:40px}}
+
+#cloud-summary{overflow-wrap:anywhere;font-size:12px;margin:10px 0;color:var(--sub)}
+@media(max-width:720px){.sidefoot #settings{font-size:12px;width:auto;padding:8px 12px;min-height:38px;border:1px solid var(--line)}.sidefoot #settings:before{content:none}}
