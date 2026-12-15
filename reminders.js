@@ -48,8 +48,13 @@
     if (!reg || !reg.active) throw Error('App ainda não está pronto. Reabra após a instalação.');
     return reg;
   }
-  async function notify(reg, title, body, tag) {
-    await reg.showNotification(title, {body, tag, icon:'./icon-192.png', renotify:false});
+  const previewKey='lac-notes-notification-preview-v1';
+  function previewAllowed(){try{return localStorage.getItem(previewKey)==='1';}catch{return false;}}
+  function savePreview(value){try{localStorage.setItem(previewKey,value?'1':'0');}catch{}}
+  function choosePreview(){const value=confirm('Exibir um trecho de até 180 caracteres da mensagem nas notificações, inclusive na tela bloqueada? OK: exibir. Cancelar: manter privado.');savePreview(value);return value;}
+  function notificationBody(r){return previewAllowed()?messagePreview(r,180):'Você tem um lembrete vencido. Toque para abrir a anotação.';}
+  async function notify(reg, title, body, tag, noteId=null) {
+    await reg.showNotification(title, {body, tag, icon:'./icon-192.png', renotify:false, data:{noteId}});
   }
   function readSent() {
     try { const data = JSON.parse(localStorage.getItem(key) || '[]'); return new Set([...memorySent, ...(Array.isArray(data) ? data.filter(v => typeof v === 'string') : [])]); }
@@ -68,7 +73,7 @@
         for (const s of sent) if (!keep.has(s)) sent.delete(s);
         for (const r of live.filter(r => eligible(r,t) && !sent.has(signature(r))).slice(0,5)) {
           const tag = 'lac-note-' + signature(r);
-          await notify(reg,'LAC Notes — Lembrete', 'Há uma anotação ou tarefa para revisar. Abra a Agenda.',tag);
+          await notify(reg,'LAC Notes — Lembrete',notificationBody(r),tag,r.id);
           sent.add(signature(r));
           memorySent.add(signature(r));
           for (const s of memorySent) if (!keep.has(s)) memorySent.delete(s);
@@ -85,7 +90,7 @@
     try {
       const p = await Notification.requestPermission();
       if (p !== 'granted') { toast('Permissão não concedida. Revise as notificações nas configurações do aparelho.'); return; }
-      await notify(await registration(),'LAC Notes — Teste','Notificação de teste. Alertas locais dependem do aplicativo em execução.','lac-notes-test');
+      const preview=choosePreview();await notify(await registration(),'LAC Notes — Teste',preview?'Exemplo: acompanhar a entrega do material amanhã.':'Notificação de teste. Conteúdo privado.','lac-notes-test');
       toast('Notificação de teste solicitada. Confira a barra de notificações.');
     } catch (e) { toast(e.message || 'Não foi possível testar a notificação.'); }
   }
@@ -128,10 +133,10 @@
         if(current.length!==key.length||current.some((v,i)=>v!==key[i]))throw Error('Assinatura antiga. Desative e ative novamente.');
       }
       if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
-      const data=sub.toJSON(),preview=confirm('Mostrar um trecho da mensagem na notificação do sistema? OK permite visualizar o texto, inclusive na tela bloqueada; Cancelar mantém o conteúdo privado.');
+      const data=sub.toJSON(),preview=choosePreview();
       if(!data.endpoint||!data.keys?.p256dh||!data.keys?.auth)throw Error('Assinatura incompleta.');
       await api('/rest/v1/lac_push_devices?on_conflict=endpoint',{method:'POST',token,body:{endpoint:data.endpoint,p256dh:data.keys.p256dh,auth_key:data.keys.auth,preview},prefer:'resolution=merge-duplicates,return=minimal'});
-      setPushStatus('Dispositivo registrado para notificações com app fechado. Teste com um lembrete sincronizado.');
+      setPushStatus('Dispositivo registrado. '+(preview?'Prévia da mensagem ativada. ':'Prévia privada. ')+'Teste com um lembrete sincronizado e o app fechado.');
     }catch(e){setPushStatus(e.message||'Não foi possível ativar o Web Push.');}
     finally{pushBusy=false;}
   }
@@ -155,7 +160,7 @@
     finally{pushBusy=false;}
   }
   $('settings-status').before(btn('Ativar notificações com app fechado',enablePush),btn('Desativar notificações com app fechado',disablePushFromSettings),pushStatus);
-  $('settings-status').before(btn('Ativar e testar notificações',enable));
+  $('settings-status').before(btn('Ativar e testar notificações com prévia',enable));
   $('reminder').parentElement.after(btn('Agendar aviso no Google Agenda',calendar));
   window.addEventListener('lac-records-refreshed',tick);
   window.addEventListener('focus',tick);
