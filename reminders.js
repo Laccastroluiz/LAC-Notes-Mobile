@@ -24,14 +24,14 @@
     clearPanel();
     panel=el('section',undefined,'due-popup');panel.setAttribute('role','region');panel.setAttribute('aria-label','Lembrete vencido');
     const top=el('div',undefined,'due-popup-top');top.append(el('strong','🔔 LAC Notes — Lembrete'),el('span',pending.length>1?'1 de '+pending.length:'Agora','due-popup-count'));
-    const title=el('h2',r.title||'Sem título');const date=el('p','Prazo: '+fmt(r.reminder),'due-popup-date');
-    const text=el('p',r.body||'Sem texto adicional.','due-popup-body');text.setAttribute('tabindex','0');
+    const date=el('p','Prazo: '+fmt(r.reminder),'due-popup-date');
+    const text=el('p',messageText(r)||'Mensagem com anexo.','due-popup-body');text.setAttribute('tabindex','0');
     const actions=el('div',undefined,'due-popup-actions');
     const current=()=>records.find(x=>signature(x)===sig&&eligible(x,Date.now()));
     const finish=btn('✓ Resolver',async()=>{const row=current();if(!row||busy)return;await change(row,{done:true});showDue();});finish.className='primary';
     actions.append(finish,btn('◷ Postergar',()=>{const row=current();if(row&&!busy){openSnooze(row);showDue();}}),btn('Abrir anotação',()=>{const row=current();if(row&&!busy){edit(row);showDue();}}),btn('Dispensar aviso',()=>{dismissed.add(sig);clearPanel();showDue();}));
-    panel.append(top,title,date,text,actions,el('p','Dispensar não conclui a pendência.','due-popup-hint'));
-    const liveLabel=el('span','Lembrete vencido: '+(r.title||'Sem título'),'sr');liveLabel.setAttribute('role','alert');panel.append(liveLabel);
+    panel.append(top,text,date,actions,el('p','Dispensar não conclui a pendência.','due-popup-hint'));
+    const liveLabel=el('span','Lembrete vencido: '+messagePreview(r,100),'sr');liveLabel.setAttribute('role','alert');panel.append(liveLabel);
     document.body.append(panel);displayed=state;
   }
   function tick(){
@@ -93,11 +93,11 @@
   function calendar() {
     if (!draft || busy) return;
     const r = readDraft(), saved = records.find(x => x.id === r.id);
-    if (!saved || saved.reminder !== r.reminder || saved.title !== r.title || !eligible({...saved,reminder:0},Date.now())) { toast('Salve a anotação ativa com o lembrete e reabra para enviar ao calendário.'); return; }
+    if (!saved || saved.reminder !== r.reminder || messageText(saved) !== r.body || !eligible({...saved,reminder:0},Date.now())) { toast('Salve a anotação ativa com o lembrete e reabra para enviar ao calendário.'); return; }
     if (!Number.isFinite(r.reminder) || r.reminder <= Date.now() || r.reminder > 253402300199000) { toast('Selecione uma data e hora futura válida.'); return; }
-    const include = confirm('Abrir o Google Agenda? OK inclui o título da anotação; Cancelar usa apenas “Lembrete LAC Notes”. O texto e anexos não são enviados.');
+    const include = confirm('Abrir o Google Agenda? OK inclui um resumo de até 100 caracteres da mensagem; Cancelar usa apenas “Lembrete LAC Notes”. Os anexos e o texto completo não são enviados.');
     const url = new URL('https://calendar.google.com/calendar/render');
-    url.search = new URLSearchParams({action:'TEMPLATE',text:include ? r.title || 'Lembrete LAC Notes' : 'Lembrete LAC Notes',dates:utc(r.reminder)+'/'+utc(r.reminder+600000)});
+    url.search = new URLSearchParams({action:'TEMPLATE',text:include ? messagePreview(r,100) : 'Lembrete LAC Notes',dates:utc(r.reminder)+'/'+utc(r.reminder+600000)});
     window.open(url.href,'_blank','noopener,noreferrer');
     toast('No Google Agenda, defina a notificação no horário do evento e toque em Salvar.');
   }
