@@ -62,7 +62,7 @@ function openSnooze(r){
  const head=el('div',undefined,'dialog-head');head.append(el('strong','Postergar lembrete'),btn('Fechar',()=>dialog.close()));dialog.append(head,el('p',messagePreview(r,180),'snooze-title'),el('p','Escolha quando deseja receber um novo lembrete.','muted'));
  const options=el('div',undefined,'snooze-options');const error=el('p',undefined,'snooze-error');error.setAttribute('role','alert');
  const commit=async t=>{if(!Number.isFinite(t)||t<=now()){error.textContent='Escolha uma data e hora futura.';return;}if(busy){error.textContent='Aguarde a operação em andamento.';return;}dialog.close();await change(r,{reminder:t});};
- for(const [label,minutes] of [['15 min',15],['30 min',30],['1 hora',60],['2 horas',120],['4 horas',240]])options.append(btn(label,()=>commit(now()+minutes*60000)));
+ for(const [label,minutes] of [['5 min',5],['15 min',15],['30 min',30],['1 hora',60],['2 horas',120],['4 horas',240]])options.append(btn(label,()=>commit(now()+minutes*60000)));
  for(const [label,days] of [['Amanhã às 08h',1],['Em 7 dias às 08h',7]])options.append(btn(label,()=>{const d=new Date();d.setDate(d.getDate()+days);d.setHours(8,0,0,0);commit(d.getTime());}));
  const label=el('label','Data e hora personalizadas');const input=el('input');input.type='datetime-local';input.min=localDate(now()+60000);input.value=localDate(Math.max(now()+3600000,r.reminder||0));label.append(input);
  dialog.append(options,label,btn('Confirmar data e hora',()=>commit(input.value?new Date(input.value).getTime():NaN)),error,el('p','O lembrete aparece na Agenda. Notificações locais dependem do aplicativo em execução e da permissão do aparelho.','muted'));
