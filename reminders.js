@@ -6,6 +6,42 @@
   const memorySent = new Set();
   const eligible = (r, t) => r.status === 'active' && !r.done && Number.isFinite(r.reminder) && r.reminder <= t;
   const signature = r => `${r.id}:${r.reminder}`;
+  // Aviso visual independente da permissão de notificações do sistema.
+  const dismissed = new Set();
+  let panel = null, displayed = '', nextTimer;
+  const dueRecords = (rows,t) => rows.filter(r=>eligible(r,t)).sort((a,b)=>a.reminder-b.reminder||a.id.localeCompare(b.id));
+  function clearPanel(){if(panel){panel.remove();panel=null;}displayed='';}
+  function showDue(){
+    if(!db)return;
+    const due=dueRecords(records,Date.now());
+    const live=new Set(due.map(signature));
+    for(const sig of dismissed)if(!live.has(sig))dismissed.delete(sig);
+    const pending=due.filter(r=>!dismissed.has(signature(r)));
+    if(!pending.length){clearPanel();return;}
+    if(document.hidden||busy||draft||document.querySelector('dialog[open]')){if(panel)panel.hidden=true;return;}
+    const r=pending[0],sig=signature(r),state=sig+':'+r.version+':'+pending.length;
+    if(panel&&displayed===state){panel.hidden=false;return;}
+    clearPanel();
+    panel=el('section',undefined,'due-popup');panel.setAttribute('role','region');panel.setAttribute('aria-label','Lembrete vencido');
+    const top=el('div',undefined,'due-popup-top');top.append(el('strong','🔔 LAC Notes — Lembrete'),el('span',pending.length>1?'1 de '+pending.length:'Agora','due-popup-count'));
+    const title=el('h2',r.title||'Sem título');const date=el('p','Prazo: '+fmt(r.reminder),'due-popup-date');
+    const text=el('p',r.body||'Sem texto adicional.','due-popup-body');text.setAttribute('tabindex','0');
+    const actions=el('div',undefined,'due-popup-actions');
+    const current=()=>records.find(x=>signature(x)===sig&&eligible(x,Date.now()));
+    const finish=btn('✓ Resolver',async()=>{const row=current();if(!row||busy)return;await change(row,{done:true});showDue();});finish.className='primary';
+    actions.append(finish,btn('◷ Postergar',()=>{const row=current();if(row&&!busy){openSnooze(row);showDue();}}),btn('Abrir anotação',()=>{const row=current();if(row&&!busy){edit(row);showDue();}}),btn('Dispensar aviso',()=>{dismissed.add(sig);clearPanel();showDue();}));
+    panel.append(top,title,date,text,actions,el('p','Dispensar não conclui a pendência.','due-popup-hint'));
+    const liveLabel=el('span','Lembrete vencido: '+(r.title||'Sem título'),'sr');liveLabel.setAttribute('role','alert');panel.append(liveLabel);
+    document.body.append(panel);displayed=state;
+  }
+  function tick(){
+    clearTimeout(nextTimer);showDue();void check();
+    // Acorda no vencimento mais próximo; revisa a interface a cada segundo se há aviso vencido.
+    const t=Date.now(),future=records.filter(r=>r.status==='active'&&!r.done&&Number.isFinite(r.reminder)&&r.reminder>t).map(r=>r.reminder);
+    const overdue=records.some(r=>eligible(r,t));
+    const delay=Math.max(25,Math.min(overdue?1000:15000,...future.map(v=>v-t)));
+    nextTimer=setTimeout(tick,delay);
+  }
   const supported = () => 'Notification' in window && 'serviceWorker' in navigator && window.isSecureContext;
   async function registration() {
     const reg = await navigator.serviceWorker.getRegistration(location.href);
@@ -21,6 +57,7 @@
   }
   async function check() {
     if (checking || !supported() || Notification.permission !== 'granted' || !db || busy) return;
+    if (!records.some(r=>eligible(r,Date.now())&&!readSent().has(signature(r)))) return;
     checking = true;
     try {
       const run = async () => {
@@ -66,7 +103,9 @@
   }
   $('settings-status').before(btn('Ativar e testar notificações',enable));
   $('reminder').parentElement.after(btn('Agendar aviso no Google Agenda',calendar));
-  setInterval(check,15000);
-  window.addEventListener('focus',()=>setTimeout(check,1000));
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(check,1000);});
+  window.addEventListener('lac-records-refreshed',tick);
+  window.addEventListener('focus',tick);
+  document.addEventListener('visibilitychange',tick);
+  window.addEventListener('online',tick);
+  tick();
 })();
