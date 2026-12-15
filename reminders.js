@@ -101,6 +101,60 @@
     window.open(url.href,'_blank','noopener,noreferrer');
     toast('No Google Agenda, defina a notificação no horário do evento e toque em Salvar.');
   }
+  // Web Push: assinatura individual por navegador e conta.
+  let pushBusy=false;
+  const pushSupported=()=>supported()&&'PushManager' in window;
+  const pushStatus=el('p','Ative em cada computador ou celular. Na tela bloqueada, o conteúdo fica oculto por padrão.','muted');
+  pushStatus.setAttribute('role','status');
+  function setPushStatus(text){pushStatus.textContent=text;}
+  const keyBytes=key=>Uint8Array.from(atob(key.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-key.length%4)%4)),c=>c.charCodeAt(0));
+  async function enablePush(){
+    if(pushBusy)return;
+    if(!pushSupported()){setPushStatus('Web Push indisponível. No iPhone/iPad, instale o app na tela inicial (iOS/iPadOS 16.4+).');return;}
+    if(!session()){setPushStatus('Entre na sua conta e sincronize antes de ativar o Web Push.');return;}
+    if(!navigator.onLine){setPushStatus('Conecte-se à internet para ativar.');return;}
+    pushBusy=true;
+    try{
+      const permission=await Notification.requestPermission();
+      if(permission!=='granted')throw Error('Autorize as notificações nas configurações do aparelho.');
+      const token=await tokenCloud();
+      const cfg=(await api('/rest/v1/lac_push_config?id=eq.1&select=public_key',{token}))?.[0];
+      if(!cfg?.public_key)throw Error('Serviço de envio ainda não ativado no servidor.');
+      const reg=await registration();
+      const key=keyBytes(cfg.public_key);
+      let sub=await reg.pushManager.getSubscription();
+      if(sub?.options?.applicationServerKey){
+        const current=new Uint8Array(sub.options.applicationServerKey);
+        if(current.length!==key.length||current.some((v,i)=>v!==key[i]))throw Error('Assinatura antiga. Desative e ative novamente.');
+      }
+      if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+      const data=sub.toJSON(),preview=confirm('Mostrar um trecho da mensagem na notificação do sistema? OK permite visualizar o texto, inclusive na tela bloqueada; Cancelar mantém o conteúdo privado.');
+      if(!data.endpoint||!data.keys?.p256dh||!data.keys?.auth)throw Error('Assinatura incompleta.');
+      await api('/rest/v1/lac_push_devices?on_conflict=endpoint',{method:'POST',token,body:{endpoint:data.endpoint,p256dh:data.keys.p256dh,auth_key:data.keys.auth,preview},prefer:'resolution=merge-duplicates,return=minimal'});
+      setPushStatus('Dispositivo registrado para notificações com app fechado. Teste com um lembrete sincronizado.');
+    }catch(e){setPushStatus(e.message||'Não foi possível ativar o Web Push.');}
+    finally{pushBusy=false;}
+  }
+  async function disablePush(){
+    if(!pushSupported())return;
+    const reg=await navigator.serviceWorker.getRegistration(location.href);
+    const sub=await reg?.pushManager?.getSubscription();
+    if(!sub)return;
+    const endpoint=sub.endpoint;
+    await sub.unsubscribe();
+    if(session()&&navigator.onLine){
+      try{await api('/rest/v1/lac_push_devices?endpoint=eq.'+encodeURIComponent(endpoint),{method:'DELETE',token:await tokenCloud(),prefer:'return=minimal'});}catch{ /* assinatura local revogada; servidor remove endpoint expirado */ }
+    }
+  }
+  window.lacDisablePush=disablePush;
+  async function disablePushFromSettings(){
+    if(pushBusy)return;
+    pushBusy=true;
+    try{await disablePush();setPushStatus('Notificações em segundo plano desativadas neste dispositivo.');}
+    catch(e){setPushStatus('Não foi possível desativar: '+e.message);}
+    finally{pushBusy=false;}
+  }
+  $('settings-status').before(btn('Ativar notificações com app fechado',enablePush),btn('Desativar notificações com app fechado',disablePushFromSettings),pushStatus);
   $('settings-status').before(btn('Ativar e testar notificações',enable));
   $('reminder').parentElement.after(btn('Agendar aviso no Google Agenda',calendar));
   window.addEventListener('lac-records-refreshed',tick);
